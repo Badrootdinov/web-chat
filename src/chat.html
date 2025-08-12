@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WebSocket Chat с вводом токена</title>
+</head>
+<body>
+    <h1>🔌 WebSocket Chat</h1>
+
+    <label for="tokenInput">Введите JWT токен:</label><br>
+    <textarea id="tokenInput" rows="4" cols="60" placeholder="Вставьте сюда ваш JWT токен"></textarea><br><br>
+    <button onclick="connectWebSocket()">Подключиться</button>
+
+    <br><br>
+
+    <input type="text" id="messageInput" placeholder="Введите сообщение" disabled>
+    <button onclick="sendMessage()" disabled id="sendBtn">Отправить</button>
+
+    <pre id="log" style="background: #f0f0f0; padding: 10px;"></pre>
+
+    <script>
+        let socket = null;
+        const logEl = document.getElementById("log");
+        const messageInput = document.getElementById("messageInput");
+        const sendBtn = document.getElementById("sendBtn");
+
+        function log(message) {
+            logEl.textContent += message + "\n";
+            logEl.scrollTop = logEl.scrollHeight; // Автоскролл вниз
+        }
+
+        function connectWebSocket() {
+            const token = document.getElementById("tokenInput").value.trim();
+            if (!token) {
+                alert("Пожалуйста, введите токен!");
+                return;
+            }
+
+            if (socket) {
+                socket.close();
+                socket = null;
+                log("🔌 Предыдущее соединение закрыто.");
+            }
+
+            const wsUrl = `ws://localhost:8000/api/web-chat/v1/chat?token=${token}`;
+            socket = new WebSocket(wsUrl);
+
+            socket.onopen = async () => {
+                log("✅ Соединение открыто");
+                messageInput.disabled = false;
+                sendBtn.disabled = false;
+
+                // 👇 Загрузка истории
+                try {
+                    const response = await fetch("http://localhost:8000/api/web-chat/v1/messages/history", {
+                        method: "GET",
+                        headers: {
+                            // 👉 ЕСЛИ НУЖЕН АВТОРИЗОВАННЫЙ ДОСТУП:
+                            "Authorization": `Bearer ${token}`,
+                            "Content-Type": "application/json"
+                        }
+                    });
+
+                    if (!response.ok) {
+                        log("⚠️ Не удалось загрузить историю чата");
+                        return;
+                    }
+
+                    const history = await response.json();
+                    log("📜 История сообщений:");
+                    for (const msg of history) {
+                        log(`   ${msg.username}: ${msg.content} (${new Date(msg.created_at).toLocaleTimeString()})`);
+                    }
+                } catch (err) {
+                    log("❌ Ошибка при получении истории: " + err.message);
+                }
+            };
+
+            socket.onclose = (event) => {
+                log(`🔌 Соединение закрыто (код ${event.code})`);
+                messageInput.disabled = true;
+                sendBtn.disabled = true;
+            };
+
+            socket.onerror = (err) => {
+                log("❌ Ошибка WebSocket: " + err.message);
+            };
+
+            socket.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    log(`📥 ${data.username}: ${data.content} (${new Date(data.created_at).toLocaleTimeString()})`);
+                } catch {
+                    log("📥 Получено (не JSON): " + event.data);
+                }
+            };
+        }
+
+        function sendMessage() {
+            if (!socket || socket.readyState !== WebSocket.OPEN) {
+                alert("Сначала подключитесь к чату!");
+                return;
+            }
+
+            const content = messageInput.value.trim();
+            if (!content) return;
+
+            socket.send(JSON.stringify({ content }));
+            messageInput.value = "";
+        }
+    </script>
+</body>
+</html>
